@@ -1,0 +1,1136 @@
+---
+title: "Simulation - Real Data Figures"
+output: html_document
+date: "2026-2-22"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = TRUE,
+  fig.path = "/Users/nkui/Library/CloudStorage/OneDrive-InsideMDAnderson/csmGmm/output/" # The path to save figures
+)
+library(data.table)
+library(dplyr)
+library(ggplot2)
+library(patchwork)
+# 1. Theme for all 8 Simulation Plots
+sim_theme <- theme_bw() + 
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 16, face = "bold"),
+    axis.title = element_text(size = 18),              
+    axis.text = element_text(color = "black", size = 14),
+    legend.text = element_text(size = 12),
+    legend.position = "bottom"
+  )
+
+# 2. Theme for the Real Data ROC Plots
+roc_theme <- theme(
+    plot.title = element_text(hjust = 0.5, face = "bold", size=20),
+    panel.background = element_blank(), 
+    panel.grid.major = element_blank(), 
+    panel.grid.minor = element_blank(),
+    axis.title = element_text(size = 20),
+    axis.line = element_line(colour = "black"),
+    axis.text = element_text(color = "black", size=20),
+    axis.ticks = element_line(color = "black"),
+    legend.position = c(0.7, 0.3), 
+    legend.background = element_rect(fill="white", colour="black"),
+    legend.text = element_text(size = 20),
+    legend.key.size = unit(2, "lines")
+  )
+
+# 3. Theme for the Real Data Odds Ratio Plots
+or_theme <- theme(
+    plot.title = element_text(hjust = 0.5, face = "bold", size=20),
+    panel.background = element_blank(),
+    panel.grid.major.y = element_line(color = "grey90"),
+    panel.grid.major.x = element_blank(),
+    panel.grid.minor = element_blank(),
+    axis.title = element_text(size = 20),
+    axis.line = element_line(colour = "black"),
+    axis.text = element_text(color = "black", size=30),
+    axis.ticks = element_line(color = "black"),
+    axis.text.x = element_text(angle = 0, hjust = 0.5),
+    legend.position = "right",
+    legend.text = element_text(size = 15)
+  )
+```
+
+## Simulation 1 : 100k SNPs, 10 causal, AFR - EUR - EAS
+
+```{r sim100ke10pop3, echo=FALSE, cache=TRUE}
+summary_table <- read.table("/Users/nkui/Library/CloudStorage/OneDrive-InsideMDAnderson/csmGmm/output/plot_100kpop3e10.txt", header = TRUE, sep = "\t")
+
+plotting_data <- summary_table %>%
+  # Ensure Cutoff is character/factor first for the case_when logic
+  mutate(Cutoff = as.character(Cutoff)) %>% 
+  
+  # Create the descriptive labels that will be used in the legend
+  mutate(MethodLabel = case_when(
+    Method == "Replication" ~ "Replication", # Label for Replication
+    Method == "Meta-Analysis" ~ paste0("Meta p <", format(Cutoff, scientific = TRUE, digits=1)),
+    Method == "Simple" ~ "Simple", # Label for Simple
+    TRUE ~ Method 
+  )) %>%
+  
+  # Create the numeric cutoff value for sorting the gradient
+  mutate(Cutoff_Value = case_when(
+    Method == "Meta-Analysis" ~ as.numeric(gsub("e", "E", Cutoff)), # Convert '5e-08' to 5e-08 numeric
+    TRUE ~ NA_real_ 
+  ))
+
+# -----------------------------------------------------------
+# 2. Define Color Order and Assignments
+# -----------------------------------------------------------
+
+# 1. Separate Groups
+replication_label <- "Replication"
+simple_label <- "Simple"
+
+# Get unique Meta-Analysis labels and sort by Cutoff_Value (BIGGER cutoff = DARKER color)
+meta_labels_df <- plotting_data %>%
+  filter(Method == "Meta-Analysis") %>%
+  dplyr::select(MethodLabel, Cutoff_Value) %>%
+  unique() %>%
+  arrange(Cutoff_Value) # smallest cutoff first
+
+meta_labels_order <- meta_labels_df$MethodLabel
+num_meta <- length(meta_labels_order)
+
+# 2. Define Colors (Using Greens, starting lighter)
+# We need 'num_meta' shades. Start at index 3 for lighter shades.
+green_palette <- RColorBrewer::brewer.pal(n = 9, name = "Greens")[3:(3 + num_meta - 1)]
+
+# Assign colors to Meta-Analysis groups: Darker green for bigger cutoff (first in list)
+meta_colors <- setNames(green_palette, meta_labels_order)
+
+# Combine all color assignments
+custom_colors <- c(
+  setNames("#FF4500", replication_label), # OrangeRed for Replication (High contrast)
+  setNames("#696969", simple_label),      # Gray for Simple
+  meta_colors
+)
+
+# Optional: Ensure the final MethodLabel is a factor for consistent legend ordering
+plotting_data$MethodLabel <- factor(plotting_data$MethodLabel, 
+                                    levels = c(replication_label, simple_label, meta_labels_order))
+
+# -----------------------------------------------------------
+# 3. CREATE THE POWER PLOT 
+# -----------------------------------------------------------
+power_plot1 <- ggplot(plotting_data, aes(x = EffectSize, y = Mean_Power, group = MethodLabel, color = MethodLabel)) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 2.5) +
+  scale_y_continuous(limits = c(0, 1), breaks = seq(0, 1, 0.2)) +
+  
+  # Apply the custom color scale
+  scale_color_manual(values = custom_colors) + 
+  
+  labs(
+    title = "AFR - EUR - EAS",
+    x = "Effect Size",
+    y = "Power",
+    color = "Method"
+  ) +
+  theme_bw() +
+ sim_theme
+
+power_plot1
+
+
+
+fdr_plot1 <- ggplot(plotting_data, aes(x = EffectSize, y = Mean_FDR, group = MethodLabel, color = MethodLabel)) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 2.5) +
+  scale_y_continuous(limits = c(0, NA)) +
+  
+  # This line correctly applies the colors defined previously
+  scale_color_manual(values = custom_colors) + 
+  
+  labs(
+    title = "AFR - EUR - EAS",
+    x = "Effect Size",
+    y = "False Discovery Number",
+    color = "Method"
+  ) +
+  theme_bw() +
+ sim_theme
+
+fdr_plot1
+
+```
+
+## Simulation 2 : 100k SNPs, 10 causal, AFR - EUR
+
+```{r sim100ke10pop2_1, echo=FALSE, cache=TRUE}
+summary_table <- read.table("/Users/nkui/Library/CloudStorage/OneDrive-InsideMDAnderson/csmGmm/output/plot_100kpop2e10_afeu.txt", header = TRUE, sep = "\t")
+
+plotting_data <- summary_table %>%
+  # Ensure Cutoff is character/factor first for the case_when logic
+  mutate(Cutoff = as.character(Cutoff)) %>% 
+  
+  # Create the descriptive labels that will be used in the legend
+  mutate(MethodLabel = case_when(
+    Method == "Replication" ~ "Replication", # Label for Replication
+    Method == "Meta-Analysis" ~ paste0("Meta p <", format(Cutoff, scientific = TRUE, digits=1)),
+    Method == "Simple" ~ "Simple", # Label for Simple
+    TRUE ~ Method 
+  )) %>%
+  
+  # Create the numeric cutoff value for sorting the gradient
+  mutate(Cutoff_Value = case_when(
+    Method == "Meta-Analysis" ~ as.numeric(gsub("e", "E", Cutoff)), # Convert '5e-08' to 5e-08 numeric
+    TRUE ~ NA_real_ 
+  ))
+
+# -----------------------------------------------------------
+# 2. Define Color Order and Assignments
+# -----------------------------------------------------------
+
+# 1. Separate Groups
+replication_label <- "Replication"
+simple_label <- "Simple"
+
+# Get unique Meta-Analysis labels and sort by Cutoff_Value (BIGGER cutoff = DARKER color)
+meta_labels_df <- plotting_data %>%
+  filter(Method == "Meta-Analysis") %>%
+  select(MethodLabel, Cutoff_Value) %>%
+  unique() %>%
+  arrange(Cutoff_Value) # smallest cutoff first
+
+meta_labels_order <- meta_labels_df$MethodLabel
+num_meta <- length(meta_labels_order)
+
+# 2. Define Colors (Using Greens, starting lighter)
+# We need 'num_meta' shades. Start at index 3 for lighter shades.
+green_palette <- RColorBrewer::brewer.pal(n = 9, name = "Greens")[3:(3 + num_meta - 1)]
+
+# Assign colors to Meta-Analysis groups: Darker green for bigger cutoff (first in list)
+meta_colors <- setNames(green_palette, meta_labels_order)
+
+# Combine all color assignments
+custom_colors <- c(
+  setNames("#FF4500", replication_label), # OrangeRed for Replication (High contrast)
+  setNames("#696969", simple_label),      # Gray for Simple
+  meta_colors
+)
+
+# Optional: Ensure the final MethodLabel is a factor for consistent legend ordering
+plotting_data$MethodLabel <- factor(plotting_data$MethodLabel, 
+                                    levels = c(replication_label, simple_label, meta_labels_order))
+
+# -----------------------------------------------------------
+# 3. CREATE THE POWER PLOT 
+# -----------------------------------------------------------
+power_plot2 <- ggplot(plotting_data, aes(x = EffectSize, y = Mean_Power, group = MethodLabel, color = MethodLabel)) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 2.5) +
+  scale_y_continuous(limits = c(0, 1), breaks = seq(0, 1, 0.2)) +
+  
+  # Apply the custom color scale
+  scale_color_manual(values = custom_colors) + 
+  
+  labs(
+    title = "AFR - EUR",
+    x = "Effect Size",
+    y = "Power",
+    color = "Method"
+  ) +
+  theme_bw() +
+sim_theme
+
+power_plot2
+
+
+
+fdr_plot2 <- ggplot(plotting_data, aes(x = EffectSize, y = Mean_FDR, group = MethodLabel, color = MethodLabel)) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 2.5) +
+  scale_y_continuous(limits = c(0, NA)) +
+  
+  # This line correctly applies the colors defined previously
+  scale_color_manual(values = custom_colors) + 
+  
+  labs(
+    title = "AFR - EUR",
+    x = "Effect Size",
+    y = "False Discovery Number",
+    color = "Method"
+  ) +
+  theme_bw() +
+sim_theme
+
+fdr_plot2
+
+```
+
+
+## Simulation 3 : 100k SNPs, 10 causal, AFR - EAS
+
+```{r sim100ke10pop2_2, echo=FALSE, cache=TRUE}
+summary_table <- read.table("/Users/nkui/Library/CloudStorage/OneDrive-InsideMDAnderson/csmGmm/output/plot_100kpop2e10_afea.txt", header = TRUE, sep = "\t")
+
+plotting_data <- summary_table %>%
+  # Ensure Cutoff is character/factor first for the case_when logic
+  mutate(Cutoff = as.character(Cutoff)) %>% 
+  
+  # Create the descriptive labels that will be used in the legend
+  mutate(MethodLabel = case_when(
+    Method == "Replication" ~ "Replication", # Label for Replication
+    Method == "Meta-Analysis" ~ paste0("Meta p <", format(Cutoff, scientific = TRUE, digits=1)),
+    Method == "Simple" ~ "Simple", # Label for Simple
+    TRUE ~ Method 
+  )) %>%
+  
+  # Create the numeric cutoff value for sorting the gradient
+  mutate(Cutoff_Value = case_when(
+    Method == "Meta-Analysis" ~ as.numeric(gsub("e", "E", Cutoff)), # Convert '5e-08' to 5e-08 numeric
+    TRUE ~ NA_real_ 
+  ))
+
+# -----------------------------------------------------------
+# 2. Define Color Order and Assignments
+# -----------------------------------------------------------
+
+# 1. Separate Groups
+replication_label <- "Replication"
+simple_label <- "Simple"
+
+# Get unique Meta-Analysis labels and sort by Cutoff_Value (BIGGER cutoff = DARKER color)
+meta_labels_df <- plotting_data %>%
+  filter(Method == "Meta-Analysis") %>%
+  select(MethodLabel, Cutoff_Value) %>%
+  unique() %>%
+  arrange(Cutoff_Value) # smallest cutoff first
+
+meta_labels_order <- meta_labels_df$MethodLabel
+num_meta <- length(meta_labels_order)
+
+# 2. Define Colors (Using Greens, starting lighter)
+# We need 'num_meta' shades. Start at index 3 for lighter shades.
+green_palette <- RColorBrewer::brewer.pal(n = 9, name = "Greens")[3:(3 + num_meta - 1)]
+
+# Assign colors to Meta-Analysis groups: Darker green for bigger cutoff (first in list)
+meta_colors <- setNames(green_palette, meta_labels_order)
+
+# Combine all color assignments
+custom_colors <- c(
+  setNames("#FF4500", replication_label), # OrangeRed for Replication (High contrast)
+  setNames("#696969", simple_label),      # Gray for Simple
+  meta_colors
+)
+
+# Optional: Ensure the final MethodLabel is a factor for consistent legend ordering
+plotting_data$MethodLabel <- factor(plotting_data$MethodLabel, 
+                                    levels = c(replication_label, simple_label, meta_labels_order))
+
+# -----------------------------------------------------------
+# 3. CREATE THE POWER PLOT 
+# -----------------------------------------------------------
+power_plot3 <- ggplot(plotting_data, aes(x = EffectSize, y = Mean_Power, group = MethodLabel, color = MethodLabel)) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 2.5) +
+  scale_y_continuous(limits = c(0, 1), breaks = seq(0, 1, 0.2)) +
+  
+  # Apply the custom color scale
+  scale_color_manual(values = custom_colors) + 
+  
+  labs(
+    title = "AFR - EAS",
+    x = "Effect Size",
+    y = "Power",
+    color = "Method"
+  ) +
+  theme_bw() +
+sim_theme
+
+power_plot3
+
+
+
+fdr_plot3 <- ggplot(plotting_data, aes(x = EffectSize, y = Mean_FDR, group = MethodLabel, color = MethodLabel)) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 2.5) +
+  scale_y_continuous(limits = c(0, NA)) +
+  
+  # This line correctly applies the colors defined previously
+  scale_color_manual(values = custom_colors) + 
+  
+  labs(
+    title = "AFR - EAS",
+    x = "Effect Size",
+    y = "False Discovery Number",
+    color = "Method"
+  ) +
+  theme_bw() +
+sim_theme
+
+fdr_plot3
+
+```
+
+## Simulation 4 : 100k SNPs, 10 causal, EAS - EUR
+
+```{r sim100ke10pop2_3, echo=FALSE,cache=TRUE}
+summary_table <- read.table("/Users/nkui/Library/CloudStorage/OneDrive-InsideMDAnderson/csmGmm/output/plot_100kpop2e10_eaeu.txt", header = TRUE, sep = "\t")
+
+plotting_data <- summary_table %>%
+  # Ensure Cutoff is character/factor first for the case_when logic
+  mutate(Cutoff = as.character(Cutoff)) %>% 
+  
+  # Create the descriptive labels that will be used in the legend
+  mutate(MethodLabel = case_when(
+    Method == "Replication" ~ "Replication", # Label for Replication
+    Method == "Meta-Analysis" ~ paste0("Meta p <", format(Cutoff, scientific = TRUE, digits=1)),
+    Method == "Simple" ~ "Simple", # Label for Simple
+    TRUE ~ Method 
+  )) %>%
+  
+  # Create the numeric cutoff value for sorting the gradient
+  mutate(Cutoff_Value = case_when(
+    Method == "Meta-Analysis" ~ as.numeric(gsub("e", "E", Cutoff)), # Convert '5e-08' to 5e-08 numeric
+    TRUE ~ NA_real_ 
+  ))
+
+# -----------------------------------------------------------
+# 2. Define Color Order and Assignments
+# -----------------------------------------------------------
+
+# 1. Separate Groups
+replication_label <- "Replication"
+simple_label <- "Simple"
+
+# Get unique Meta-Analysis labels and sort by Cutoff_Value (BIGGER cutoff = DARKER color)
+meta_labels_df <- plotting_data %>%
+  filter(Method == "Meta-Analysis") %>%
+  select(MethodLabel, Cutoff_Value) %>%
+  unique() %>%
+  arrange(Cutoff_Value) # smallest cutoff first
+
+meta_labels_order <- meta_labels_df$MethodLabel
+num_meta <- length(meta_labels_order)
+
+# 2. Define Colors (Using Greens, starting lighter)
+# We need 'num_meta' shades. Start at index 3 for lighter shades.
+green_palette <- RColorBrewer::brewer.pal(n = 9, name = "Greens")[3:(3 + num_meta - 1)]
+
+# Assign colors to Meta-Analysis groups: Darker green for bigger cutoff (first in list)
+meta_colors <- setNames(green_palette, meta_labels_order)
+
+# Combine all color assignments
+custom_colors <- c(
+  setNames("#FF4500", replication_label), # OrangeRed for Replication (High contrast)
+  setNames("#696969", simple_label),      # Gray for Simple
+  meta_colors
+)
+
+# Optional: Ensure the final MethodLabel is a factor for consistent legend ordering
+plotting_data$MethodLabel <- factor(plotting_data$MethodLabel, 
+                                    levels = c(replication_label, simple_label, meta_labels_order))
+
+# -----------------------------------------------------------
+# 3. CREATE THE POWER PLOT 
+# -----------------------------------------------------------
+power_plot4 <- ggplot(plotting_data, aes(x = EffectSize, y = Mean_Power, group = MethodLabel, color = MethodLabel)) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 2.5) +
+  scale_y_continuous(limits = c(0, 1), breaks = seq(0, 1, 0.2)) +
+  
+  # Apply the custom color scale
+  scale_color_manual(values = custom_colors) + 
+  
+  labs(
+    title = "EAS - EUR",
+    x = "Effect Size",
+    y = "Power",
+    color = "Method"
+  ) +
+  theme_bw() +
+sim_theme
+
+power_plot4
+
+
+
+fdr_plot4 <- ggplot(plotting_data, aes(x = EffectSize, y = Mean_FDR, group = MethodLabel, color = MethodLabel)) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 2.5) +
+  scale_y_continuous(limits = c(0, NA)) +
+  
+  # This line correctly applies the colors defined previously
+  scale_color_manual(values = custom_colors) + 
+  
+  labs(
+    title = "EAS - EUR",
+    x = "Effect Size",
+    y = "False Discovery Number",
+    color = "Method"
+  ) +
+  theme_bw() +
+sim_theme
+fdr_plot4
+
+```
+
+
+## Simulation 5 : 10k SNPs, 10 causal, AFR - EUR - EAS
+
+```{r sim10ke10pop3, echo=FALSE,cache=TRUE}
+summary_table <- read.table("/Users/nkui/Library/CloudStorage/OneDrive-InsideMDAnderson/csmGmm/output/plot_10kpop3e10.txt", header = TRUE, sep = "\t")
+
+plotting_data <- summary_table %>%
+  # Ensure Cutoff is character/factor first for the case_when logic
+  mutate(Cutoff = as.character(Cutoff)) %>% 
+  
+  # Create the descriptive labels that will be used in the legend
+  mutate(MethodLabel = case_when(
+    Method == "Replication" ~ "Replication", # Label for Replication
+    Method == "Meta-Analysis" ~ paste0("Meta p <", format(Cutoff, scientific = TRUE, digits=1)),
+    Method == "Simple" ~ "Simple", # Label for Simple
+    TRUE ~ Method 
+  )) %>%
+  
+  # Create the numeric cutoff value for sorting the gradient
+  mutate(Cutoff_Value = case_when(
+    Method == "Meta-Analysis" ~ as.numeric(gsub("e", "E", Cutoff)), # Convert '5e-08' to 5e-08 numeric
+    TRUE ~ NA_real_ 
+  ))
+
+# -----------------------------------------------------------
+# 2. Define Color Order and Assignments
+# -----------------------------------------------------------
+
+# 1. Separate Groups
+replication_label <- "Replication"
+simple_label <- "Simple"
+
+# Get unique Meta-Analysis labels and sort by Cutoff_Value (BIGGER cutoff = DARKER color)
+meta_labels_df <- plotting_data %>%
+  filter(Method == "Meta-Analysis") %>%
+  select(MethodLabel, Cutoff_Value) %>%
+  unique() %>%
+  arrange(Cutoff_Value) # smallest cutoff first
+
+meta_labels_order <- meta_labels_df$MethodLabel
+num_meta <- length(meta_labels_order)
+
+# 2. Define Colors (Using Greens, starting lighter)
+# We need 'num_meta' shades. Start at index 3 for lighter shades.
+green_palette <- RColorBrewer::brewer.pal(n = 9, name = "Greens")[3:(3 + num_meta - 1)]
+
+# Assign colors to Meta-Analysis groups: Darker green for bigger cutoff (first in list)
+meta_colors <- setNames(green_palette, meta_labels_order)
+
+# Combine all color assignments
+custom_colors <- c(
+  setNames("#FF4500", replication_label), # OrangeRed for Replication (High contrast)
+  setNames("#696969", simple_label),      # Gray for Simple
+  meta_colors
+)
+
+# Optional: Ensure the final MethodLabel is a factor for consistent legend ordering
+plotting_data$MethodLabel <- factor(plotting_data$MethodLabel, 
+                                    levels = c(replication_label, simple_label, meta_labels_order))
+
+# -----------------------------------------------------------
+# 3. CREATE THE POWER PLOT 
+# -----------------------------------------------------------
+power_plot5 <- ggplot(plotting_data, aes(x = EffectSize, y = Mean_Power, group = MethodLabel, color = MethodLabel)) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 2.5) +
+  scale_y_continuous(limits = c(0, 1), breaks = seq(0, 1, 0.2)) +
+  
+  # Apply the custom color scale
+  scale_color_manual(values = custom_colors) + 
+  
+  labs(
+    title = "AFR - EUR - EAS",
+    x = "Effect Size",
+    y = "Power",
+    color = "Method"
+  ) +
+  theme_bw() +
+sim_theme
+power_plot5
+
+
+
+fdr_plot5 <- ggplot(plotting_data, aes(x = EffectSize, y = Mean_FDR, group = MethodLabel, color = MethodLabel)) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 2.5) +
+  scale_y_continuous(limits = c(0, NA)) +
+  
+  # This line correctly applies the colors defined previously
+  scale_color_manual(values = custom_colors) + 
+  
+  labs(
+    title = "AFR - EUR - EAS",
+    x = "Effect Size",
+    y = "False Discovery Number",
+    color = "Method"
+  ) +
+  theme_bw() +
+sim_theme
+
+fdr_plot5
+
+```
+
+## Simulation 6 : 10k SNPs, 10 causal, AFR - EUR
+
+```{r sim10ke10pop2_1, echo=FALSE,cache=TRUE}
+summary_table <- read.table("/Users/nkui/Library/CloudStorage/OneDrive-InsideMDAnderson/csmGmm/output/plot_10kpop2e10_afeu.txt", header = TRUE, sep = "\t")
+
+plotting_data <- summary_table %>%
+  # Ensure Cutoff is character/factor first for the case_when logic
+  mutate(Cutoff = as.character(Cutoff)) %>% 
+  
+  # Create the descriptive labels that will be used in the legend
+  mutate(MethodLabel = case_when(
+    Method == "Replication" ~ "Replication", # Label for Replication
+    Method == "Meta-Analysis" ~ paste0("Meta p <", format(Cutoff, scientific = TRUE, digits=1)),
+    Method == "Simple" ~ "Simple", # Label for Simple
+    TRUE ~ Method 
+  )) %>%
+  
+  # Create the numeric cutoff value for sorting the gradient
+  mutate(Cutoff_Value = case_when(
+    Method == "Meta-Analysis" ~ as.numeric(gsub("e", "E", Cutoff)), # Convert '5e-08' to 5e-08 numeric
+    TRUE ~ NA_real_ 
+  ))
+
+# -----------------------------------------------------------
+# 2. Define Color Order and Assignments
+# -----------------------------------------------------------
+
+# 1. Separate Groups
+replication_label <- "Replication"
+simple_label <- "Simple"
+
+# Get unique Meta-Analysis labels and sort by Cutoff_Value (BIGGER cutoff = DARKER color)
+meta_labels_df <- plotting_data %>%
+  filter(Method == "Meta-Analysis") %>%
+  select(MethodLabel, Cutoff_Value) %>%
+  unique() %>%
+  arrange(Cutoff_Value) # smallest cutoff first
+
+meta_labels_order <- meta_labels_df$MethodLabel
+num_meta <- length(meta_labels_order)
+
+# 2. Define Colors (Using Greens, starting lighter)
+# We need 'num_meta' shades. Start at index 3 for lighter shades.
+green_palette <- RColorBrewer::brewer.pal(n = 9, name = "Greens")[3:(3 + num_meta - 1)]
+
+# Assign colors to Meta-Analysis groups: Darker green for bigger cutoff (first in list)
+meta_colors <- setNames(green_palette, meta_labels_order)
+
+# Combine all color assignments
+custom_colors <- c(
+  setNames("#FF4500", replication_label), # OrangeRed for Replication (High contrast)
+  setNames("#696969", simple_label),      # Gray for Simple
+  meta_colors
+)
+
+# Optional: Ensure the final MethodLabel is a factor for consistent legend ordering
+plotting_data$MethodLabel <- factor(plotting_data$MethodLabel, 
+                                    levels = c(replication_label, simple_label, meta_labels_order))
+
+# -----------------------------------------------------------
+# 3. CREATE THE POWER PLOT 
+# -----------------------------------------------------------
+power_plot6 <- ggplot(plotting_data, aes(x = EffectSize, y = Mean_Power, group = MethodLabel, color = MethodLabel)) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 2.5) +
+  scale_y_continuous(limits = c(0, 1), breaks = seq(0, 1, 0.2)) +
+  
+  # Apply the custom color scale
+  scale_color_manual(values = custom_colors) + 
+  
+  labs(
+    title = "AFR - EUR",
+    x = "Effect Size",
+    y = "Power",
+    color = "Method"
+  ) +
+  theme_bw() +
+sim_theme
+
+power_plot6
+
+
+
+fdr_plot6 <- ggplot(plotting_data, aes(x = EffectSize, y = Mean_FDR, group = MethodLabel, color = MethodLabel)) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 2.5) +
+  scale_y_continuous(limits = c(0, NA)) +
+  
+  # This line correctly applies the colors defined previously
+  scale_color_manual(values = custom_colors) + 
+  
+  labs(
+    title = "AFR - EUR",
+    x = "Effect Size",
+    y = "False Discovery Number",
+    color = "Method"
+  ) +
+  theme_bw() +
+sim_theme
+
+
+fdr_plot6
+
+```
+
+
+## Simulation 7 : 10k SNPs, 10 causal, AFR - EAS
+
+```{r sim10ke10pop2_2, echo=FALSE,cache=TRUE}
+summary_table <- read.table("/Users/nkui/Library/CloudStorage/OneDrive-InsideMDAnderson/csmGmm/output/plot_10kpop2e10_afea.txt", header = TRUE, sep = "\t")
+
+plotting_data <- summary_table %>%
+  # Ensure Cutoff is character/factor first for the case_when logic
+  mutate(Cutoff = as.character(Cutoff)) %>% 
+  
+  # Create the descriptive labels that will be used in the legend
+  mutate(MethodLabel = case_when(
+    Method == "Replication" ~ "Replication", # Label for Replication
+    Method == "Meta-Analysis" ~ paste0("Meta p <", format(Cutoff, scientific = TRUE, digits=1)),
+    Method == "Simple" ~ "Simple", # Label for Simple
+    TRUE ~ Method 
+  )) %>%
+  
+  # Create the numeric cutoff value for sorting the gradient
+  mutate(Cutoff_Value = case_when(
+    Method == "Meta-Analysis" ~ as.numeric(gsub("e", "E", Cutoff)), # Convert '5e-08' to 5e-08 numeric
+    TRUE ~ NA_real_ 
+  ))
+
+# -----------------------------------------------------------
+# 2. Define Color Order and Assignments
+# -----------------------------------------------------------
+
+# 1. Separate Groups
+replication_label <- "Replication"
+simple_label <- "Simple"
+
+# Get unique Meta-Analysis labels and sort by Cutoff_Value (BIGGER cutoff = DARKER color)
+meta_labels_df <- plotting_data %>%
+  filter(Method == "Meta-Analysis") %>%
+  select(MethodLabel, Cutoff_Value) %>%
+  unique() %>%
+  arrange(Cutoff_Value) # smallest cutoff first
+
+meta_labels_order <- meta_labels_df$MethodLabel
+num_meta <- length(meta_labels_order)
+
+# 2. Define Colors (Using Greens, starting lighter)
+# We need 'num_meta' shades. Start at index 3 for lighter shades.
+green_palette <- RColorBrewer::brewer.pal(n = 9, name = "Greens")[3:(3 + num_meta - 1)]
+
+# Assign colors to Meta-Analysis groups: Darker green for bigger cutoff (first in list)
+meta_colors <- setNames(green_palette, meta_labels_order)
+
+# Combine all color assignments
+custom_colors <- c(
+  setNames("#FF4500", replication_label), # OrangeRed for Replication (High contrast)
+  setNames("#696969", simple_label),      # Gray for Simple
+  meta_colors
+)
+
+# Optional: Ensure the final MethodLabel is a factor for consistent legend ordering
+plotting_data$MethodLabel <- factor(plotting_data$MethodLabel, 
+                                    levels = c(replication_label, simple_label, meta_labels_order))
+
+# -----------------------------------------------------------
+# 3. CREATE THE POWER PLOT 
+# -----------------------------------------------------------
+power_plot7 <- ggplot(plotting_data, aes(x = EffectSize, y = Mean_Power, group = MethodLabel, color = MethodLabel)) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 2.5) +
+  scale_y_continuous(limits = c(0, 1), breaks = seq(0, 1, 0.2)) +
+  
+  # Apply the custom color scale
+  scale_color_manual(values = custom_colors) + 
+  
+  labs(
+    title = "AFR - EAS",
+    x = "Effect Size",
+    y = "Power",
+    color = "Method"
+  ) +
+  theme_bw() +
+sim_theme
+
+power_plot7
+
+
+
+fdr_plot7 <- ggplot(plotting_data, aes(x = EffectSize, y = Mean_FDR, group = MethodLabel, color = MethodLabel)) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 2.5) +
+  scale_y_continuous(limits = c(0, NA)) +
+  
+  # This line correctly applies the colors defined previously
+  scale_color_manual(values = custom_colors) + 
+  
+  labs(
+    title = "AFR - EAS",
+    x = "Effect Size",
+    y = "False Discovery Number",
+    color = "Method"
+  ) +
+  theme_bw() +
+sim_theme
+
+fdr_plot7
+
+```
+
+## Simulation 8 : 10k SNPs, 10 causal, EAS - EUR
+
+```{r sim10ke10pop2_3, echo=FALSE,cache=TRUE}
+summary_table <- read.table("/Users/nkui/Library/CloudStorage/OneDrive-InsideMDAnderson/csmGmm/output/plot_10kpop2e10_eaeu.txt", header = TRUE, sep = "\t")
+
+plotting_data <- summary_table %>%
+  # Ensure Cutoff is character/factor first for the case_when logic
+  mutate(Cutoff = as.character(Cutoff)) %>% 
+  
+  # Create the descriptive labels that will be used in the legend
+  mutate(MethodLabel = case_when(
+    Method == "Replication" ~ "Replication", # Label for Replication
+    Method == "Meta-Analysis" ~ paste0("Meta p <", format(Cutoff, scientific = TRUE, digits=1)),
+    Method == "Simple" ~ "Simple", # Label for Simple
+    TRUE ~ Method 
+  )) %>%
+  
+  # Create the numeric cutoff value for sorting the gradient
+  mutate(Cutoff_Value = case_when(
+    Method == "Meta-Analysis" ~ as.numeric(gsub("e", "E", Cutoff)), # Convert '5e-08' to 5e-08 numeric
+    TRUE ~ NA_real_ 
+  ))
+
+# -----------------------------------------------------------
+# 2. Define Color Order and Assignments
+# -----------------------------------------------------------
+
+# 1. Separate Groups
+replication_label <- "Replication"
+simple_label <- "Simple"
+
+# Get unique Meta-Analysis labels and sort by Cutoff_Value (BIGGER cutoff = DARKER color)
+meta_labels_df <- plotting_data %>%
+  filter(Method == "Meta-Analysis") %>%
+  dplyr::select(MethodLabel, Cutoff_Value) %>%
+  unique() %>%
+  arrange(Cutoff_Value) # smallest cutoff first
+
+meta_labels_order <- meta_labels_df$MethodLabel
+num_meta <- length(meta_labels_order)
+
+# 2. Define Colors (Using Greens, starting lighter)
+# We need 'num_meta' shades. Start at index 3 for lighter shades.
+green_palette <- RColorBrewer::brewer.pal(n = 9, name = "Greens")[3:(3 + num_meta - 1)]
+
+# Assign colors to Meta-Analysis groups: Darker green for bigger cutoff (first in list)
+meta_colors <- setNames(green_palette, meta_labels_order)
+
+# Combine all color assignments
+custom_colors <- c(
+  setNames("#FF4500", replication_label), # OrangeRed for Replication (High contrast)
+  setNames("#696969", simple_label),      # Gray for Simple
+  meta_colors
+)
+
+# Optional: Ensure the final MethodLabel is a factor for consistent legend ordering
+plotting_data$MethodLabel <- factor(plotting_data$MethodLabel, 
+                                    levels = c(replication_label, simple_label, meta_labels_order))
+
+# -----------------------------------------------------------
+# 3. CREATE THE POWER PLOT 
+# -----------------------------------------------------------
+power_plot8 <- ggplot(plotting_data, aes(x = EffectSize, y = Mean_Power, group = MethodLabel, color = MethodLabel)) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 2.5) +
+  scale_y_continuous(limits = c(0, 1), breaks = seq(0, 1, 0.2)) +
+  
+  # Apply the custom color scale
+  scale_color_manual(values = custom_colors) + 
+  
+  labs(
+    title = "EAS - EUR",
+    x = "Effect Size",
+    y = "Power",
+    color = "Method"
+  ) +
+  theme_bw() +
+sim_theme
+
+power_plot8
+
+
+
+fdr_plot8 <- ggplot(plotting_data, aes(x = EffectSize, y = Mean_FDR, group = MethodLabel, color = MethodLabel)) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 2.5) +
+  scale_y_continuous(limits = c(0, NA)) +
+  
+  # This line correctly applies the colors defined previously
+  scale_color_manual(values = custom_colors) + 
+  
+  labs(
+    title = "EAS - EUR",
+    x = "Effect Size",
+    y = "False Discovery Number",
+    color = "Method"
+  ) +
+  theme_bw() +
+sim_theme
+
+fdr_plot8
+
+```
+
+
+## Real data : US+JP + Known SNPs, UKBbeta
+
+```{r real2,echo=FALSE,cache=FALSE}
+all_roc_data <- read.table("/Users/nkui/Library/CloudStorage/OneDrive-InsideMDAnderson/csmGmm/output/roc_2_prs.txt", header = TRUE, sep = "\t")
+all_or_data <- read.table("/Users/nkui/Library/CloudStorage/OneDrive-InsideMDAnderson/csmGmm/output/or_2_prs.txt", header = TRUE, sep = "\t")
+
+
+
+#-----------------------------ROC-------------------------------------------------#
+# Ensure 'all_roc_data' is a data.table or data.frame
+all_roc_data <- as.data.table(all_roc_data)
+
+all_roc_data <- all_roc_data %>%
+  mutate(
+    base_name = sub(" \\(AUC.*", "", method),
+    snps_part = sub(".*(SNPs: [0-9]+).*", "\\1", method),
+    method = paste0(base_name, " (AUC: ", sprintf("%.2f", AUC), " ", snps_part, ")")
+  )
+
+combined_roc_plot1 <- ggplot(all_roc_data, aes(x = specificity, y = sensitivity, color = method)) +
+  geom_line(linewidth = 1) +
+  geom_abline(intercept = 1, slope = 1, linetype = "dashed", color = "grey50") +
+  scale_x_reverse() +
+  labs(
+    title = "US-JP",
+    x = "1 - Specificity (False Positive Rate)",
+    y = "Sensitivity (True Positive Rate)",
+    color = NULL 
+  ) +
+roc_theme
+
+combined_roc_plot1
+
+#--------------------------------------- Odds Ratio Plot --------------------------------------#
+
+group_names <- unique(all_or_data$method)
+simple_group <- group_names[grepl("Simple", group_names)]
+replication_group <- group_names[grepl("Replication", group_names)]
+meta_groups <- group_names[!grepl("Replication|Simple", group_names)]
+cutoffs <- gsub("Meta", "", meta_groups)
+cutoffs <- as.numeric(cutoffs)
+meta_order <- meta_groups[order(cutoffs, decreasing = TRUE)]
+plot_order <- c(replication_group, meta_order,simple_group)
+all_or_data$method <- factor(all_or_data$method, levels = plot_order)
+palette <-RColorBrewer::brewer.pal(n = 9, name = "Greens")[3:7]
+
+
+#Assign colors to the plot_order
+color_assignments <- setNames(
+  c("#FF4500", rev(palette),"#696969"), # Replication is red, then reverse the  palette (to map darkest blue to largest cutoff)
+  plot_order
+)
+
+combined_or_plot1 <- ggplot(all_or_data, aes(x = Group, y = OR, ymin = LOWER_CI, ymax = UPPER_CI, color = method)) +
+  geom_hline(yintercept = 1, linetype = "dashed", color = "#FF4500") +
+  geom_point(position = position_dodge(width = 0.5), size = 2, shape = 19) +
+  geom_errorbar(position = position_dodge(width = 0.5), linewidth = 0.5, width = 0.2) +
+  
+  # --- CUSTOM COLOR SCALE ---
+  scale_color_manual(
+    values = color_assignments,
+    name = "PRS Scenario"
+  ) +
+  # --- END CUSTOM COLOR SCALE ---
+  
+  scale_y_continuous(trans = "log10",
+                     breaks = c(0.5, 1, 1.5, 2, 3, 4, 5),
+                     labels = c("0.5", "1.0", "1.5", "2.0", "3.0", "4.0", "5.0")) +
+  labs(
+    title = "US-JP",
+    x = "Polygenic Risk Score Decile",
+    y = "Odds Ratio"
+  ) +
+or_theme
+
+
+combined_or_plot1
+
+
+
+
+```
+
+## Real data : US+JP+EU + Known SNPs, UKBbeta
+
+```{r real3,echo=FALSE,cache=FALSE}
+all_roc_data <- read.table("/Users/nkui/Library/CloudStorage/OneDrive-InsideMDAnderson/csmGmm/output/roc_3_prs.txt", header = TRUE, sep = "\t")
+all_or_data <- read.table("/Users/nkui/Library/CloudStorage/OneDrive-InsideMDAnderson/csmGmm/output/or_3_prs.txt", header = TRUE, sep = "\t")
+
+
+
+#-----------------------------ROC-------------------------------------------------#
+# Ensure 'all_roc_data' is a data.table or data.frame
+all_roc_data <- as.data.table(all_roc_data)
+all_roc_data <- all_roc_data %>%
+  mutate(
+    # 1. Extract the base name (everything before " (AUC:")
+    base_name = sub(" \\(AUC.*", "", method),
+    
+    # 2. Extract the SNP count (e.g., "SNPs: 99")
+    snps_part = sub(".*(SNPs: [0-9]+).*", "\\1", method),
+    
+    # 3. Reconstruct the string with the rounded AUC
+    method = paste0(base_name, " (AUC: ", sprintf("%.2f", AUC), " ", snps_part, ")")
+  )
+combined_roc_plot2 <- ggplot(all_roc_data, aes(x = specificity, y = sensitivity, color = method)) +
+  geom_line(linewidth = 1) +
+  geom_abline(intercept = 1, slope = 1, linetype = "dashed", color = "grey50") +
+  scale_x_reverse() +
+  labs(
+    title = "US-JP-EU",
+    x = "1 - Specificity (False Positive Rate)",
+    y = "Sensitivity (True Positive Rate)",
+    color = NULL 
+  ) +
+roc_theme
+combined_roc_plot2
+
+#--------------------------------------- Odds Ratio Plot --------------------------------------#
+
+group_names <- unique(all_or_data$method)
+simple_group <- group_names[grepl("Simple", group_names)]
+replication_group <- group_names[grepl("Replication", group_names)]
+meta_groups <- group_names[!grepl("Replication|Simple", group_names)]
+cutoffs <- gsub("Meta", "", meta_groups)
+cutoffs <- as.numeric(cutoffs)
+meta_order <- meta_groups[order(cutoffs, decreasing = TRUE)]
+plot_order <- c(replication_group, meta_order,simple_group)
+all_or_data$method <- factor(all_or_data$method, levels = plot_order)
+palette <-RColorBrewer::brewer.pal(n = 9, name = "Greens")[3:7]
+
+
+#Assign colors to the plot_order
+color_assignments <- setNames(
+  c("#FF4500", rev(palette),"#696969"), # Replication is red, then reverse the  palette (to map darkest blue to largest cutoff)
+  plot_order
+)
+
+combined_or_plot2 <- ggplot(all_or_data, aes(x = Group, y = OR, ymin = LOWER_CI, ymax = UPPER_CI, color = method)) +
+  geom_hline(yintercept = 1, linetype = "dashed", color = "#FF4500") +
+  geom_point(position = position_dodge(width = 0.5), size = 2, shape = 19) +
+  geom_errorbar(position = position_dodge(width = 0.5), linewidth = 0.5, width = 0.2) +
+  
+  # --- CUSTOM COLOR SCALE ---
+  scale_color_manual(
+    values = color_assignments,
+    name = "PRS Scenario"
+  ) +
+  # --- END CUSTOM COLOR SCALE ---
+  
+  scale_y_continuous(trans = "log10",
+                     breaks = c(0.5, 1, 1.5, 2, 3, 4, 5),
+                     labels = c("0.5", "1.0", "1.5", "2.0", "3.0", "4.0", "5.0")) +
+  labs(
+    title = "US-JP-EU",
+    x = "Polygenic Risk Score Decile",
+    y = "Odds Ratio"
+  ) +
+or_theme
+
+
+combined_or_plot2
+
+
+
+
+```
+
+## Combined Figure: Simulations 1-4
+
+```{r combo_100k, echo=FALSE, fig.width=20, fig.height=10}
+# Combine simulations 1, 2, 3, and 4
+# Top row: Power | Bottom row: FDR
+combo_100k <- (power_plot1 | power_plot2 | power_plot3 | power_plot4) /
+                   (fdr_plot1 | fdr_plot2 | fdr_plot3 | fdr_plot4) +
+                   plot_layout(guides = "collect") & 
+                   theme(legend.position = "bottom")
+
+combo_100k
+```
+
+
+
+## Combined Figure: Simulations 5-8
+
+```{r combo_10k, echo=FALSE, fig.width=20, fig.height=10}
+# Combine simulations 1, 2, 3, and 4
+# Top row: Power | Bottom row: FDR
+combo_10k <- (power_plot5 | power_plot6 | power_plot7 | power_plot8) /
+                   (fdr_plot5 | fdr_plot6 | fdr_plot7 | fdr_plot8) +
+                   plot_layout(guides = "collect") & 
+                   theme(legend.position = "bottom")
+
+combo_10k
+```
+
+
+
+```{r simu_all, echo=FALSE, fig.width=20, fig.height=20}
+# Combine the two rows vertically
+# Top row: ROC plots (retains your internal legends)
+# Bottom row: OR plots (retains the collected bottom legend)
+combo <- (power_plot1 | power_plot2 | power_plot3 | power_plot4) /
+         (fdr_plot1   | fdr_plot2   | fdr_plot3   | fdr_plot4) /
+         (power_plot5 | power_plot6 | power_plot7 | power_plot8) /
+         (fdr_plot5   | fdr_plot6   | fdr_plot7   | fdr_plot8) +
+         plot_layout(guides = "collect") & 
+         theme(legend.position = "bottom")
+
+combo
+
+```
+
+# Combined Figure: real roc
+
+```{r real_roc, echo=FALSE, fig.width=20, fig.height=10}
+# Combine simulations 1, 2, 3, and 4
+# Top row: Power | Bottom row: FDR
+real_roc <- (combined_roc_plot1 | combined_roc_plot2 )
+
+real_roc
+```
+
+# Combined Figure: real or
+
+```{r real_or, echo=FALSE, fig.width=20, fig.height=10}
+# Combine simulations 1, 2, 3, and 4
+# Top row: Power | Bottom row: FDR
+real_or <- (combined_or_plot1 | combined_or_plot2 ) +
+                   plot_layout(guides = "collect") & 
+                   theme(legend.position = "bottom")
+ 
+real_or
+```
+
+```{r real_combined_all, echo=FALSE, fig.width=20, fig.height=20}
+# Combine the two rows vertically
+# Top row: ROC plots (retains your internal legends)
+# Bottom row: OR plots (retains the collected bottom legend)
+real_plot <- real_roc / real_or
+
+real_plot
+```

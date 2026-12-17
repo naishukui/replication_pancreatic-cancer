@@ -1,0 +1,241 @@
+---
+title: "annotation_manhattan"
+output: html_document
+date: "2026-03-12"
+---
+
+```{r setup, include=FALSE,echo=FALSE}
+knitr::opts_chunk$set(echo = FALSE,warning = FALSE,dev = "png",  
+  fig.path = "/Users/nkui/Library/CloudStorage/OneDrive-InsideMDAnderson/csmGmm/output/")
+library(ggplot2)
+library(dplyr)
+
+final_rep_favor <- read.table("/Users/nkui/Library/CloudStorage/OneDrive-InsideMDAnderson/csmGmm/output/rep_favor.txt", header = TRUE, sep = "\t")
+final_meta_favor <- read.table("/Users/nkui/Library/CloudStorage/OneDrive-InsideMDAnderson/csmGmm/output/meta_favor.txt", header = TRUE, sep = "\t")
+
+
+combined_df <- bind_rows(
+  "Meta" = final_meta_favor, 
+  "csmGmm"  = final_rep_favor, 
+  .id = "Method"
+)
+
+# Calculate the cumulative position for the x-axis to align chromosomes side-by-side
+combined_df <- combined_df %>%
+  group_by(CHR) %>%
+  summarise(chr_len = max(POS)) %>%
+  mutate(tot = cumsum(as.numeric(chr_len)) - chr_len) %>%
+  dplyr::select(-chr_len) %>%  # Explicitly calling dplyr's select here!
+  left_join(combined_df, by = c("CHR" = "CHR")) %>%
+  arrange(CHR, POS) %>%
+  mutate(BPcum = POS + tot)
+
+# Calculate the center position of each chromosome for the x-axis labels
+axisdf <- combined_df %>%
+  group_by(CHR) %>%
+  summarize(center = (max(BPcum) + min(BPcum)) / 2)
+
+
+ anno_theme <- theme(
+    legend.position = "bottom",
+    legend.text = element_text(size = 20),
+    panel.grid.major.x = element_blank(),
+    panel.grid.minor.x = element_blank(),
+    plot.title = element_text(size = 20, face = "bold", hjust = 0.5),
+    axis.title = element_text(size = 20) 
+
+  )
+
+```
+
+```{r categorical}
+combined_df$genecode_comprehensive_category <- as.factor(combined_df$genecode_comprehensive_category)
+
+# Generate the categorical Manhattan plot
+p <- ggplot(combined_df, aes(x = BPcum, y = genecode_comprehensive_category)) +
+  # Use geom_jitter instead of geom_point to prevent points from perfectly overlapping
+  # width = 0 keeps the exact genomic position, height = 0.2 spreads them vertically
+  geom_jitter(aes(color = Method), alpha = 0.8, size = 2, width = 0, height = 0.2) +
+  scale_color_manual(values = c("Meta" = "#1f77b4", "csmGmm" = "#ff7f0e")) +
+  scale_x_continuous(label = axisdf$CHR, breaks = axisdf$center) +
+  labs(x = "Chromosome", 
+       y = "Genecode Category", 
+       title = "genecode_comprehensive_category",
+       color = "Method") +
+  theme_minimal() +
+ anno_theme
+
+print(p)
+
+```
+
+
+```{r linear}
+
+vars <- c(
+  "apc_conservation", "apc_conservation_v2", "apc_epigenetics", 
+  "apc_epigenetics_active", "apc_epigenetics_repressed", "apc_epigenetics_transcription", 
+  "apc_local_nucleotide_diversity", "apc_local_nucleotide_diversity_v2", "apc_local_nucleotide_diversity_v3", 
+  "apc_mappability", "apc_micro_rna", "apc_mutation_density", 
+  "apc_protein_function_v3", "apc_proximity_to_coding", "apc_proximity_to_coding_v2", 
+  "apc_proximity_to_tsstes", "apc_transcription_factor", "fathmm_xf", 
+  "linsight", "cadd_phred"
+)
+
+# 2. Loop through the variables, generate the plot, and save it
+for (var in vars) {
+  
+  # Generate the plot
+p <- ggplot(combined_df, aes(x = BPcum, y = .data[[var]])) +
+    geom_point(aes(color = Method), alpha = 0.8, size = 2) +
+    scale_color_manual(values = c("Meta" = "#1f77b4", "csmGmm" = "#ff7f0e")) +
+    scale_x_continuous(label = axisdf$CHR, breaks = axisdf$center) +
+    labs(x = "Chromosome", 
+         y = "Annotation Score", 
+         title = paste(var),
+         color = "Method") +
+    theme_minimal() +
+  anno_theme
+  # 3. Explicitly print the plot so R Markdown renders it sequentially
+  print(p)
+}
+
+```
+
+```{r boxplots, fig.width=20, fig.height=16}
+library(tidyr)
+
+combined_df %>%
+  dplyr::select(Method, all_of(vars)) %>%
+  pivot_longer(cols = -Method, names_to = "Annotation", values_to = "Value") %>%
+  ggplot(aes(x = Method, y = Value, fill = Method)) +
+  geom_boxplot(alpha = 0.7, outlier.size = 0.5, outlier.alpha = 0.4) +
+  scale_fill_manual(values = c("Meta" = "#1f77b4", "csmGmm" = "#ff7f0e")) +
+  facet_wrap(~ Annotation, scales = "free_y", ncol = 5) +
+  labs(x = "Method", y = "Annotation Score", fill = "Method") +
+  theme_minimal() +
+  anno_theme +
+  theme(
+    axis.text.x = element_text(size = 12),
+    strip.text = element_text(size = 16, face = "bold")
+  )
+
+```
+
+#summary tables
+
+```{r tables}
+library(dplyr)
+library(tidyr)
+vars <- c(
+  "apc_conservation", "apc_conservation_v2", "apc_epigenetics", 
+  "apc_epigenetics_active", "apc_epigenetics_repressed", "apc_epigenetics_transcription", 
+  "apc_local_nucleotide_diversity", "apc_local_nucleotide_diversity_v2", "apc_local_nucleotide_diversity_v3", 
+  "apc_mappability", "apc_micro_rna", "apc_mutation_density", 
+  "apc_protein_function_v3", "apc_proximity_to_coding", "apc_proximity_to_coding_v2", 
+  "apc_proximity_to_tsstes", "apc_transcription_factor", "fathmm_xf", 
+  "linsight", "cadd_phred"
+)
+
+# Calculate formatted summary statistics and put datasets side-by-side
+side_by_side_summary <- combined_df %>%
+  # 1. Keep only Method and our variables of interest
+  dplyr::select(Method, all_of(vars)) %>%
+  
+  # 2. Reshape to long format to easily calculate stats for everything at once
+  pivot_longer(cols = -Method, names_to = "Annotation", values_to = "Value") %>%
+  
+  # 3. Group by both the Variable and the Method
+  group_by(Annotation, Method) %>%
+  summarise(
+    Mean = mean(Value, na.rm = TRUE),
+    Median = median(Value, na.rm = TRUE),
+    Min = min(Value, na.rm = TRUE),
+    Max = max(Value, na.rm = TRUE),
+    NAs = sum(is.na(Value)),
+    .groups = "drop"
+  ) %>%
+  
+  # 4. The Magic Step: Pivot wider to spread the Methods side-by-side!
+  pivot_wider(
+    names_from = Method, 
+    values_from = c(Mean, Median, Min, Max, NAs),
+    names_glue = "{Method}_{.value}" # This names columns like "Meta_Mean"
+  ) %>%
+  
+  # 5. Rearrange the columns so matching stats are directly next to each other
+  dplyr::select(
+    Annotation,
+    Meta_Mean, csmGmm_Mean,
+    Meta_Median, csmGmm_Median,
+    Meta_Min, csmGmm_Min,
+    Meta_Max, csmGmm_Max,
+    Meta_NAs, csmGmm_NAs
+  )
+
+# If you are in R Markdown, this will print a beautiful, readable table!
+knitr::kable(side_by_side_summary, digits = 3, caption = "Summary Statistics: Meta vs csmGmm")
+```
+
+```{r mean_sd_table}
+mean_sd_summary <- combined_df %>%
+  dplyr::select(Method, all_of(vars)) %>%
+  pivot_longer(cols = -Method, names_to = "Annotation", values_to = "Value") %>%
+  group_by(Annotation, Method) %>%
+  summarise(
+    m  = mean(Value, na.rm = TRUE),
+    sd = sd(Value,   na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  mutate(
+    formatted = sprintf("%.3f (%.3f, %.3f)", m, m - sd, m + sd)
+  ) %>%
+  dplyr::select(Annotation, Method, formatted) %>%
+  pivot_wider(names_from = Method, values_from = formatted) %>%
+  dplyr::select(Annotation, Meta, csmGmm)
+
+knitr::kable(mean_sd_summary,
+             col.names = c("Annotation", "Meta mean (mean-SD, mean+SD)", "csmGmm mean (mean-SD, mean+SD)"),
+             caption = "Mean (Mean-SD, Mean+SD): Meta vs csmGmm")
+```
+
+## Combined Epigenetics and Conservation Plot
+
+```{r combined_apc_panels, echo=FALSE, fig.width=18, fig.height=12}
+library(patchwork)
+
+# 1. Define the specific variables for the multi-panel plot
+panel_vars <- c("apc_conservation", "apc_epigenetics", 
+                "apc_epigenetics_active", "apc_epigenetics_repressed")
+
+# 2. Create an empty list to store the generated plots
+my_plots <- list()
+
+# 3. Loop through the 4 variables and create the plots
+for (var in panel_vars) {
+  p <- ggplot(combined_df, aes(x = BPcum, y = .data[[var]])) +
+    geom_point(aes(color = Method), alpha = 0.8, size = 2) +
+    scale_color_manual(values = c("Meta" = "#1f77b4", "csmGmm" = "#ff7f0e")) +
+    scale_x_continuous(label = axisdf$CHR, breaks = axisdf$center) +
+    labs(x = "Chromosome", 
+         y = "Annotation Score", 
+         title = var,
+         color = "Method") +
+    theme_minimal() +
+ anno_theme
+  
+  # Save each plot into the list using the variable name
+  my_plots[[var]] <- p
+}
+
+# 4. Combine the plots into a 2x2 grid
+# Top row: Conservation | Epigenetics
+# Bottom row: Active | Repressed
+combined_4_panel <- (my_plots[["apc_conservation"]] | my_plots[["apc_epigenetics"]]) /
+                    (my_plots[["apc_epigenetics_active"]] | my_plots[["apc_epigenetics_repressed"]]) +
+                    plot_layout(guides = "collect") & 
+                    theme(legend.position = "bottom")
+
+# 5. Print the final combined plot
+combined_4_panel
+```
