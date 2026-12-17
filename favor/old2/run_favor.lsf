@@ -1,0 +1,47 @@
+#BSUB -J favormeta[1]
+#BSUB -W 24:00
+#BSUB -o /rsrch6/home/biostatistics/nkui/1000genomes/ckfavor.out
+#BSUB -e /rsrch6/home/biostatistics/nkui/1000genomes/ckfavor.err
+#BSUB -cwd /rsrch6/home/biostatistics/nkui/1000genomes/
+#BSUB -q medium
+#BSUB -u nkui@mdanderson.org
+#BSUB -n 1
+#BSUB -M 20
+#BSUB -R rusage[mem=20]
+#BSUB -B
+#BSUB -N
+WORK_DIR="/rsrch6/home/biostatistics/nkui/1000genomes/favor"
+FAVOR_DIR="/rsrch6/scratch/biostatistics/nkui/FAVORDB"
+cd "$WORK_DIR"
+
+for target38 in metaSig_snp_hg38.txt; do
+    out="${WORK_DIR}/extracted_${target38%.txt}.csv"
+    > "$out"
+    hw=0
+    
+    for chr in $(awk 'NR>1 {print $1}' "$target38" | sort -nu); do
+        
+        for f in "$FAVOR_DIR"/chr${chr}_*.csv; do
+            [ -f "$f" ] || continue
+            
+            awk -v hw="$hw" '
+            # 1. Store only CHR-POS in the dictionary
+            NR==FNR { if(NR>1 && $1~/^[0-9XY]+$/) w[$1"-"$2]=1; next }
+            
+            # 2. Print header once
+            FNR==1 { if(hw==0) print; next }
+            
+            # 3. Fast string parsing to grab CHR-POS from the FAVOR line
+            {
+                d1 = index($0, "-")
+                if(d1 > 0) {
+                    d2 = index(substr($0, d1+1), "-")
+                    if(d2 > 0 && substr($0, 1, d1+d2-1) in w) print
+                }
+            }
+            ' "$target38" "$f" >> "$out"
+            
+            hw=1
+        done
+    done
+done

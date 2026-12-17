@@ -1,0 +1,44 @@
+#!/bin/bash
+
+#BSUB -J gwassummary[1-1200]
+#BSUB -W 3:00
+#BSUB -o /rsrch6/home/biostatistics/nkui/1000genomes/cksum.out
+#BSUB -e /rsrch6/home/biostatistics/nkui/1000genomes/cksum.err
+#BSUB -cwd /rsrch6/home/biostatistics/nkui/1000genomes/
+#BSUB -q short
+#BSUB -u nkui@mdanderson.org
+#BSUB -n 1
+#BSUB -M 5
+#BSUB -R rusage[mem=5]
+#BSUB -Ne
+
+# == Calculate parameters from the LSB_JOBINDEX ==
+
+# Define the total number of options for each parameter
+N_EFFCT=4
+N_POP=3
+N_RUN=100
+
+# LSF's job index is 1-based, but modulo arithmetic is easier with 0-based
+let idx=${LSB_JOBINDEX}-1
+
+# Calculate the individual 1-based indices
+effect_size_index=$(( idx / (N_POP * N_RUN) + 1 ))
+population_index=$(( (idx / N_RUN) % N_POP + 1 ))
+run_number=$(( idx % N_RUN + 1 ))
+
+
+# == Run the R script with the calculated parameters ==
+
+# Load the R module
+module load R/4.4
+
+# Print information for debugging
+echo "Job Index: ${LSB_JOBINDEX}"
+echo "Hostname: ${HOSTNAME}"
+echo "Calculated Population Index: ${population_index}"
+echo "Calculated Effect Size Index: ${effect_size_index}"
+echo "Calculated Run Number: ${run_number}"
+
+# Execute the R script, passing the three indices as arguments
+Rscript get_gwas_summary.R ${population_index} ${effect_size_index} ${run_number}

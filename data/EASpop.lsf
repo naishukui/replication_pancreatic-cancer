@@ -1,0 +1,25 @@
+#BSUB -J eas_filter[1]
+#BSUB -W 48:00
+#BSUB -o /rsrch6/home/biostatistics/nkui/1000genomes/data/ck.out
+#BSUB -e /rsrch6/home/biostatistics/nkui/1000genomes/data/ck.err
+#BSUB -cwd /rsrch6/home/biostatistics/nkui/1000genomes/data
+#BSUB -q long
+#BSUB -u nkui@mdanderson.org
+#BSUB -n 10
+#BSUB -M 25
+#BSUB -R rusage[mem=25]
+#BSUB -B
+#BSUB -N
+module load bcftools
+eval "$(/risapps/rhel8/miniforge3/24.5.0-0/bin/conda shell.bash hook)"
+            conda activate bcftools-1.16
+echo "${LSB_JOBINDEX}"
+echo $HOSTNAME
+CHR=$LSB_JOBINDEX
+
+INPUT_FILE="ALL.chr${CHR}.phase3_shapeit2_mvncall_integrated_v5b.20130502.genotypes.vcf.gz"
+OUTPUT_FILE="EAS_chr${CHR}.vcf.gz"
+SAMPLE_LIST="EAS.sample.list"
+
+bcftools view -S "$SAMPLE_LIST" "$INPUT_FILE" -Oz -o "$OUTPUT_FILE"
+

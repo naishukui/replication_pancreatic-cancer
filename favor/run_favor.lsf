@@ -1,0 +1,68 @@
+#!/bin/bash
+#BSUB -J favor[1-2]
+#BSUB -W 3:00
+#BSUB -o /rsrch6/home/biostatistics/nkui/1000genomes/favor/favor.%J.%I.out
+#BSUB -e /rsrch6/home/biostatistics/nkui/1000genomes/favor/favor.%J.%I.err
+#BSUB -cwd /rsrch6/home/biostatistics/nkui/1000genomes/favor
+#BSUB -q short
+#BSUB -u nkui@mdanderson.org
+#BSUB -n 1
+#BSUB -M 2
+#BSUB -R rusage[mem=2]
+#BSUB -Ne
+set -euo pipefail
+FAVOR_DIR="/rsrch6/scratch/biostatistics/nkui/FAVORDB"
+WORK_DIR="/rsrch6/home/biostatistics/nkui/1000genomes/favor"
+
+# One job for each input, retaining the original chromosome/file loops.
+targets=("$WORK_DIR/metaSig_snp.txt" "$WORK_DIR/repSig_snp.txt")
+target="${targets[${LSB_JOBINDEX:?Submit with bsub}-1]}"
+out="${WORK_DIR}/extracted_$(basename "$target" .txt).csv"
+> "$out"
+hw=0
+# sort -u also handles X/Y; normalize an optional chr prefix.
+for chr in $(awk 'NR>1 {sub(/^chr/, "", $1); print $1}' "$target" | sort -u); do
+found=0
+for f in "$FAVOR_DIR"/chr${chr}.csv "$FAVOR_DIR"/chr${chr}_*.csv; do
+[ -f "$f" ] || continue
+found=1
+echo "Searching $f for $(basename "$target")"
+awk -v hw="$hw" '
+NR==FNR {
+    if (FNR>1) {
+        sub(/^chr/, "", $1)
+        # Previous allele-specific lookup:
+        # if ($1 ~ /^([0-9]+|X|Y)$/) w[$1"-"$2"-"$4"-"$3]=1
+        if ($1 ~ /^([0-9]+|X|Y)$/) w[$1"-"$2]=1
+    }
+    next
+}
+FNR==1 { if(hw==0) print; next }
+{
+    idx=index($0,",")
+    id=substr($0,1,idx-1)
+    gsub(/"/, "", id)
+    sub(/^chr/, "", id)
+    # if(idx>0 && id in w) print
+    split(id, fields, "-")
+    if(idx>0 && (fields[1]"-"fields[2]) in w) print
+}
+' "$target" "$f" >> "$out"
+hw=1
+done
+if [ "$found" -eq 0 ]; then
+    echo "ERROR: No FAVOR files found for chromosome $chr" >&2
+    exit 1
+fi
+done
+if [ "$hw" -eq 0 ]; then
+    echo "ERROR: No FAVOR files scanned; check the input SNP list" >&2
+    exit 1
+fi
+rows=$(awk 'END {print NR-1}' "$out")
+echo "$out: $rows matching rows"
+if [ "$rows" -le 0 ]; then
+    echo 'ERROR: No matches. Check GRCh38 build, first CSV column (CHR-POS-REF-ALT), and chromosome/position formatting.' >&2
+    exit 1
+fi
+

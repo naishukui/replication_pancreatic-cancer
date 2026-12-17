@@ -1,0 +1,21 @@
+#BSUB -J snp_filter[1]
+#BSUB -W 2:00
+#BSUB -o /rsrch6/home/biostatistics/nkui/1000genomes/ck.out
+#BSUB -e /rsrch6/home/biostatistics/nkui/1000genomes/ck.err
+#BSUB -cwd /rsrch6/home/biostatistics/nkui/1000genomes/
+#BSUB -q short
+#BSUB -u nkui@mdanderson.org
+#BSUB -n 10
+#BSUB -M 25
+#BSUB -R rusage[mem=25]
+#BSUB -B
+#BSUB -N
+module load bcftools
+eval "$(/risapps/rhel8/miniforge3/24.5.0-0/bin/conda shell.bash hook)"
+            conda activate bcftools-1.16
+echo "${LSB_JOBINDEX}"
+echo $HOSTNAME
+
+bcftools view -R selected_sites.txt -O z -o AFR_selected_snps.vcf.gz AFR_chr1.vcf.gz
+bcftools view -R selected_sites.txt -O z -o EUR_selected_snps.vcf.gz EUR_chr1.vcf.gz
+

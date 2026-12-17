@@ -1,0 +1,15 @@
+#BSUB -J meta[1-100]
+#BSUB -W 3:00
+#BSUB -o /rsrch6/home/biostatistics/nkui/1000genomes/ckmeta.out
+#BSUB -e /rsrch6/home/biostatistics/nkui/1000genomes/ckmeta.err
+#BSUB -cwd /rsrch6/home/biostatistics/nkui/1000genomes/
+#BSUB -q short
+#BSUB -u nkui@mdanderson.org
+#BSUB -n 10
+#BSUB -M 5
+#BSUB -R rusage[mem=5]
+#BSUB -Ne
+module load R/4.4
+echo "${LSB_JOBINDEX}"
+echo $HOSTNAME
+Rscript get_meta.R   ${LSB_JOBINDEX}

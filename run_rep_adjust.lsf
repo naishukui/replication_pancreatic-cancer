@@ -1,0 +1,40 @@
+#BSUB -J rep[1-400]
+#BSUB -W 3:00
+#BSUB -o /rsrch6/home/biostatistics/nkui/1000genomes/ckrep.out
+#BSUB -e /rsrch6/home/biostatistics/nkui/1000genomes/ckrep.err
+#BSUB -cwd /rsrch6/home/biostatistics/nkui/1000genomes/
+#BSUB -q short
+#BSUB -u nkui@mdanderson.org
+#BSUB -n 1
+#BSUB -M 2
+#BSUB -R rusage[mem=2]
+#BSUB -Ne
+
+N_RUN=100
+let idx=${LSB_JOBINDEX}-1
+es_number=$(( idx / N_RUN + 1 ))
+run_number=$(( idx % N_RUN + 1 ))
+
+# 1. Map the es_number to the actual effect size used in the R script filename
+# Note: bash arrays are 0-indexed, so we subtract 1 from es_number
+effect_sizes=(0.5 1 1.5 2)
+es=${effect_sizes[$((es_number - 1))]}
+
+# 2. Define the path to the output file you want to check
+output_file="/rsrch6/home/biostatistics/nkui/1000genomes/csmGmm_rep/100k/chr1pop2e10_eaeu/newlfdr_es${es}_run${run_number}.txt"
+
+# 3. Check if the file exists
+if [ -f "$output_file" ]; then
+    echo "Job Index ${LSB_JOBINDEX}: Output file ${output_file} already exists. Skipping."
+    exit 0
+fi
+
+# 4. If the file does NOT exist, proceed with the job
+module load R/4.4
+
+echo "Job Index: ${LSB_JOBINDEX}"
+echo "Hostname: ${HOSTNAME}"
+echo "Calculated Effect Size Index: ${es_number} (es=${es})"
+echo "Calculated Run Number: ${run_number}"
+
+Rscript get_rep23.R ${es_number} ${run_number}
